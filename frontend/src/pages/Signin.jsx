@@ -1,17 +1,14 @@
-import React, { useContext, useState } from 'react'
+import { useContext, useState } from 'react'
 import AuthBrandPanel from '../components/AuthBrandPanel'
-import { Lock } from 'lucide-react';
-import { Mail } from 'lucide-react';
-import { ArrowRight } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import axios from 'axios'
-import LoadModal from '../components/LoadModal';
-import { UserData } from '../context/UserContext';
-import { GoogleLogin } from '@react-oauth/google';
-import { useGoogleLogin } from '@react-oauth/google';
+import { Lock, Mail, ArrowRight } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { useGoogleLogin } from '@react-oauth/google'
+import api, { errorMessage } from '../api'
+import LoadModal from '../components/LoadModal'
+import { UserData } from '../context/UserContext'
 
 const Signin = () => {
-  const {user,setUser} = useContext(UserData);
+  const { login } = useContext(UserData);
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password,setPassword] = useState('');
@@ -22,24 +19,21 @@ const Signin = () => {
     onSuccess : async (response)=>{
         try{
             setLoading(true);
-            const res = await axios.post(`http://127.0.0.1:8000/google-signin`,{
-            credentials : response.access_token
+            const res = await api.post('/google-signin', {
+                credentials: response.access_token
             })
-            setUser(res.data.user);
-            localStorage.setItem("user",JSON.stringify(res.data.user));
-            localStorage.setItem("token",JSON.stringify(res.data.token));
+            login(res.data.token, res.data.user);
             navigate('/dashboard');
         }
         catch(error){
-            console.log(error);
-            setEmailError(error.response.data.detail);
+            setEmailError(errorMessage(error, 'Google sign-in failed'));
         }
         finally{
             setLoading(false);
         }
     },
     onError : ()=>{
-        console.log("Google Login Failed");
+        setEmailError('Google sign-in was cancelled or failed');
     }
   })
   const validate = () =>{
@@ -90,23 +84,15 @@ const Signin = () => {
                 if(!validate()) return;
                 try{
                     setLoading(true);
-                    const res = await axios.post(`http://127.0.0.1:8000/signin`,{
+                    const res = await api.post('/signin', {
                         email,
                         password
                     })
-                    setUser(res.data.user);
-                    localStorage.setItem("user",JSON.stringify(res.data.user));
-                    localStorage.setItem("token",res.data.token);
+                    login(res.data.token, res.data.user);
                     navigate('/dashboard');
                 }
                 catch(error){
-                    const message = error.response?.data?.detail;
-                    if(message.includes('User')){
-                        setEmailError(message);
-                    }
-                    if(message.includes('password')){
-                        setPassError(message);
-                    }
+                    setPassError(errorMessage(error, 'Sign in failed'));
                 }
                 finally{
                     setLoading(false);
@@ -161,6 +147,7 @@ const Signin = () => {
                 <p className="text-sm text-pencil-soft text-center mt-7">
                     New here?{' '}
                     <button 
+                    type="button"
                     onClick={()=>{
                         navigate('/signup');
                     }}

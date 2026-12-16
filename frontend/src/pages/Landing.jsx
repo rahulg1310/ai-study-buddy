@@ -1,5 +1,4 @@
-import React from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { BookOpen, Upload, MessageSquare, Layers, ListChecks, CalendarRange, ArrowRight } from 'lucide-react'
 
 
@@ -16,17 +15,17 @@ const features = [
   },
   {
     icon: Layers,
-    title: 'Flashcards, generated (Coming soon...)',
+    title: 'Flashcards, generated',
     description: 'Turn any document into a reviewable deck in seconds, then track what you actually remember.',
   },
   {
     icon: ListChecks,
-    title: 'Quizzes with answers (Coming soon...)',
+    title: 'Quizzes with answers',
     description: 'Test yourself with auto-generated multiple choice questions and clear explanations.',
   },
   {
     icon: CalendarRange,
-    title: 'A plan, not just a pile (Coming soon...)',
+    title: 'A plan, not just a pile',
     description: 'Tell it your exam date and get a day-by-day study plan across everything you\'ve uploaded.',
   },
 ]

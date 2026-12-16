@@ -1,6 +1,7 @@
-import React, { useContext } from 'react'
+import { useContext } from 'react'
+import { Navigate, Route, Routes } from 'react-router-dom'
+import { UserData } from './context/UserContext'
 import Landing from './pages/Landing'
-import { Routes , Route } from 'react-router-dom'
 import Signin from './pages/Signin'
 import Signup from './pages/Signup'
 import Dashboard from './pages/Dashboard'
@@ -11,28 +12,35 @@ import Quizzes from './pages/Quizzes'
 import Studyplan from './pages/Studyplan'
 import Analytics from './pages/Analytics'
 import Profile from './pages/Profile'
-import { UserData } from './context/UserContext'
-import { Navigate } from 'react-router-dom'
+
+// Pages inside the app need a logged-in user
+const Protected = ({ children }) => {
+  const { user } = useContext(UserData)
+  return user ? children : <Navigate to="/signin" replace />
+}
+
+// Sign in / sign up pages are pointless if already logged in
+const GuestOnly = ({ children }) => {
+  const { user } = useContext(UserData)
+  return user ? <Navigate to="/dashboard" replace /> : children
+}
 
 const App = () => {
-  const {user} = useContext(UserData);
-  const token = localStorage.getItem("token");
   return (
-    <div>
-      <Routes>
-        <Route path="/" element={token ? <Navigate to="/dashboard" /> : <Landing />} />
-        <Route path="/signin" element={<Signin />} />
-        <Route path='/signup' element={<Signup />} />
-        <Route path='/dashboard' element={user ? <Dashboard /> : <Navigate to='/signin' />} />
-        <Route path='/documents' element={user ? <Documents /> : <Navigate to='/signin' />} />
-        <Route path='/chat' element={user ? <Chat /> : <Navigate to='/signin' />} />
-        <Route path='/flashcards' element={user ? <Flashcards /> : <Navigate to='/signin' />} />
-        <Route path='/quizzes' element={user ? <Quizzes /> : <Navigate to='/signin' />} />
-        <Route path='/plan' element={user ? <Studyplan /> : <Navigate to='/signin' />} />
-        <Route path='/analytics' element={user ? <Analytics /> : <Navigate to='/signin' />} />
-        <Route path='/profile' element={user ? <Profile /> : <Navigate to='/signin' />} />
-      </Routes>
-    </div>
+    <Routes>
+      <Route path="/" element={<GuestOnly><Landing /></GuestOnly>} />
+      <Route path="/signin" element={<GuestOnly><Signin /></GuestOnly>} />
+      <Route path="/signup" element={<GuestOnly><Signup /></GuestOnly>} />
+      <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
+      <Route path="/documents" element={<Protected><Documents /></Protected>} />
+      <Route path="/chat" element={<Protected><Chat /></Protected>} />
+      <Route path="/flashcards" element={<Protected><Flashcards /></Protected>} />
+      <Route path="/quizzes" element={<Protected><Quizzes /></Protected>} />
+      <Route path="/plan" element={<Protected><Studyplan /></Protected>} />
+      <Route path="/analytics" element={<Protected><Analytics /></Protected>} />
+      <Route path="/profile" element={<Protected><Profile /></Protected>} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   )
 }
 

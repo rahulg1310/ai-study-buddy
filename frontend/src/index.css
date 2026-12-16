@@ -123,3 +123,28 @@
     text-wrap: balance;
   }
 }
+
+/* Markdown inside chat bubbles and summaries */
+.markdown h1, .markdown h2, .markdown h3 {
+  font-family: var(--font-display);
+  color: var(--color-ink);
+  margin: 0.75em 0 0.35em;
+  line-height: 1.25;
+}
+.markdown h1 { font-size: 1.25rem; }
+.markdown h2 { font-size: 1.1rem; }
+.markdown h3 { font-size: 1rem; }
+.markdown > :first-child { margin-top: 0; }
+.markdown p { margin: 0.4em 0; }
+.markdown ul, .markdown ol { margin: 0.4em 0; padding-left: 1.25em; }
+.markdown ul { list-style: disc; }
+.markdown ol { list-style: decimal; }
+.markdown li { margin: 0.2em 0; }
+.markdown strong { color: var(--color-ink); font-weight: 700; }
+.markdown code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background: var(--color-paper-line);
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+}

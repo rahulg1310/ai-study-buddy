@@ -1,158 +1,84 @@
-import React, { createContext, useEffect, useState } from "react";
-import axios from "axios";
-import LoadModal from "../components/LoadModal";
+import { createContext, useCallback, useState } from 'react'
+import api, { errorMessage } from '../api'
 
-export const QuizData = createContext();
+export const QuizData = createContext()
 
 const QuizContext = ({ children }) => {
+  const [quizzes, setQuizzes] = useState([])
+  const [loadingQuizzes, setLoadingQuizzes] = useState(false)
+  const [generating, setGenerating] = useState(false)
+  const [activeQuiz, setActiveQuiz] = useState(null)
+  const [error, setError] = useState('')
 
-  const [documents, setDocuments] = useState([]);
-  const [activeDocId, setActiveDocId] = useState(null);
-
-  const [quizzes, setQuizzes] = useState([]);
-  const [loadingQuizzes, setLoadingQuizzes] = useState(false);
-  const [generating, setGenerating] = useState(false);
-  const [activeQuiz, setActiveQuiz] = useState(null);
-
-
-  useEffect(() => {
-
-    const fetchDocuments = async () => {
-
-      try {
-
-        const token = JSON.parse(localStorage.getItem("token"));
-
-        const res = await axios.get(
-          "http://127.0.0.1:8000/documents",
-          {
-            headers:{
-              Authorization:`Bearer ${token}`
-            }
-          }
-        );
-
-        setDocuments(res.data.documents);
-
-        if(res.data.documents.length > 0){
-          setActiveDocId(res.data.documents[0].id);
-        }
-
-      }
-      catch(error){
-        console.log("Error fetching documents:", error);
-      }
-
-    }
-
-    fetchDocuments();
-
-  },[]);
-
-
-
-  async function fetchQuizzes(docId) {
-
-    if(!docId) return;
-
+  const fetchQuizzes = useCallback(async (docId) => {
+    if (!docId) return
+    setLoadingQuizzes(true)
+    setError('')
     try {
-
-      setLoadingQuizzes(true);
-
-      const res = await axios.get(
-        `http://127.0.0.1:8000/documents/${docId}/quizzes`
-      );
-
-      setQuizzes(res.data);
-
+      const res = await api.get(`/documents/${docId}/quizzes`)
+      setQuizzes(res.data)
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setLoadingQuizzes(false)
     }
-    catch(error){
+  }, [])
 
-      console.log("Error fetching quizzes:", error);
-
+  async function handleGenerateQuiz(docId) {
+    if (!docId) return
+    setGenerating(true)
+    setError('')
+    try {
+      const res = await api.post(`/documents/${docId}/quizzes`)
+      setQuizzes((prev) => [...prev, res.data])
+      return res.data
+    } catch (err) {
+      setError(errorMessage(err, 'Failed to generate quiz. Please try again.'))
+    } finally {
+      setGenerating(false)
     }
-    finally{
-
-      setLoadingQuizzes(false);
-
-    }
-
   }
 
-
-
-  async function handleGenerateQuiz(docId){
-
-    if(!docId) return;
-
-    setGenerating(true);
-
-    try{
-
-      const res = await axios.post(
-        `http://127.0.0.1:8000/documents/${docId}/quizzes`
-      );
-
-      const newQuiz = res.data;
-
-      setQuizzes((prev)=>[
-        ...prev,
-        newQuiz
-      ]);
-
-      return newQuiz;
-
-    }
-    catch(error){
-
-      console.log("Error generating quiz:",error);
-      alert("Failed to generate quiz. Please try again.");
-
-    }
-    finally{
-
-      setGenerating(false);
-
-    }
-
+  // Saves a finished attempt; the backend calculates the score
+  async function submitAttempt(quizId, answers) {
+    const res = await api.post(`/quizzes/${quizId}/attempts`, { answers })
+    const attempt = res.data
+    setQuizzes((prev) =>
+      prev.map((quiz) => {
+        if (quiz.id !== quizId) return quiz
+        const best =
+          !quiz.best_score || attempt.percentage > quiz.best_score.percentage ? attempt : quiz.best_score
+        return { ...quiz, attempt_count: quiz.attempt_count + 1, best_score: best, last_score: attempt }
+      }),
+    )
+    return attempt
   }
 
-
+  async function deleteQuiz(quizId) {
+    await api.delete(`/quizzes/${quizId}`)
+    setQuizzes((prev) => prev.filter((quiz) => quiz.id !== quizId))
+  }
 
   return (
-
     <QuizData.Provider
       value={{
-
-        documents,
-        setDocuments,
-
-        activeDocId,
-        setActiveDocId,
-
         quizzes,
         setQuizzes,
-
         loadingQuizzes,
-
         generating,
-
         activeQuiz,
         setActiveQuiz,
-
+        error,
+        setError,
         fetchQuizzes,
-        handleGenerateQuiz
-
+        handleGenerateQuiz,
+        submitAttempt,
+        deleteQuiz,
       }}
     >
-
       {children}
-
     </QuizData.Provider>
-
-  );
-
+  )
 }
 
-
-export default QuizContext;
+export default QuizContext

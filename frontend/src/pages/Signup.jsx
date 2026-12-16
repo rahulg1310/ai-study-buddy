@@ -1,16 +1,14 @@
-import React, { useContext, useState } from 'react'
+import { useContext, useState } from 'react'
 import AuthBrandPanel from '../components/AuthBrandPanel'
-import { Navigate, useNavigate } from 'react-router-dom'
-import { User } from 'lucide-react'
-import { Mail } from 'lucide-react'
-import { Lock } from 'lucide-react'
-import { ArrowRight } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { User, Mail, Lock, ArrowRight } from 'lucide-react'
+import { useGoogleLogin } from '@react-oauth/google'
 import { UserData } from '../context/UserContext'
-import axios from 'axios'
+import api, { errorMessage } from '../api'
 import LoadModal from '../components/LoadModal'
 
 const Signup = () => {
-  const{user,setUser} = useContext(UserData);
+  const { login } = useContext(UserData);
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [name, setName] = useState('');
@@ -19,6 +17,21 @@ const Signup = () => {
   const [passError, setPassError] = useState('');
   const [emailError,setEmailError] = useState('');
   const [userError,setUserError] = useState('');
+  const googleSignup = useGoogleLogin({
+    onSuccess: async (response) => {
+      try {
+        setLoading(true);
+        const res = await api.post('/google-signin', { credentials: response.access_token });
+        login(res.data.token, res.data.user);
+        navigate('/dashboard');
+      } catch (error) {
+        setEmailError(errorMessage(error, 'Google sign-up failed'));
+      } finally {
+        setLoading(false);
+      }
+    },
+    onError: () => setEmailError('Google sign-up was cancelled or failed'),
+  })
   const validate = () =>{
     setEmailError('');
     setPassError('');
@@ -52,24 +65,31 @@ const Signup = () => {
             <div className="w-full max-w-sm mx-auto">
           <h1 className="font-display text-3xl text-ink mb-2">Create your account</h1>
           <p className="text-pencil-soft text-sm mb-8">Free to start. Upload your first set of notes in under a minute.</p>
+          <button
+            type="button"
+            onClick={() => googleSignup()}
+            className="w-full flex items-center justify-center gap-2.5 border border-pencil/25 rounded-lg py-2.5 text-sm font-semibold text-ink hover:bg-paper-card transition-colors mb-5"
+          >
+            <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/Google_%22G%22_logo.svg/3840px-Google_%22G%22_logo.svg.png" alt="" className='w-5 h-5' />
+            Sign up with Google
+          </button>
+          <div className="flex items-center gap-3 mb-5">
+            <div className="flex-1 h-px bg-paper-line" />
+            <span className="text-xs text-pencil-soft">or</span>
+            <div className="flex-1 h-px bg-paper-line" />
+          </div>
           <form onSubmit={async (e)=>{
             e.preventDefault();
             if(!validate()) return;
             setLoading(true);
             try{
-              const res = await axios.post(`http://127.0.0.1:8000/signup`,
-                {
-                  name,
-                  email,
-                  password
-                }
-                
-              )
-              console.log(res.data.message);
-              navigate('/signin');
+              // the backend logs you in straight away after signing up
+              const res = await api.post('/signup', { name, email, password })
+              login(res.data.token, res.data.user);
+              navigate('/dashboard');
             }
             catch(error){
-              setEmailError(error.response?.data?.detail || "Something went wrong")
+              setEmailError(errorMessage(error))
             }
             finally{
               setLoading(false);

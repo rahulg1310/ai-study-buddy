@@ -1,5 +1,4 @@
 import { useContext, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import {
   Upload,
   Sparkles,
@@ -9,52 +8,78 @@ import {
   Award,
   ArrowLeft,
   ArrowRight,
+  Trash2,
+  Trophy,
 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
+import PageLayout from "../components/PageLayout";
+import EmptyState from "../ui/EmptyState";
+import ErrorBanner from "../ui/ErrorBanner";
+import Badge from "../ui/Badge";
+import DocTabs from "../ui/DocTabs";
 import { DocData } from "../context/DocumentsContext";
 import { QuizData } from "../context/QuizContext";
 import LoadModal from "../components/LoadModal";
+import useActiveDocument from "../hooks/useActiveDocument";
+import { errorMessage } from "../api";
+
+function scoreTone(percentage) {
+  if (percentage >= 80) return "sage";
+  if (percentage >= 50) return "highlight";
+  return "coral";
+}
 
 const Quizzes = () => {
-  const navigate = useNavigate();
   const { docs } = useContext(DocData);
   const {
     quizzes,
+    setQuizzes,
     loadingQuizzes,
     generating,
     activeQuiz,
     setActiveQuiz,
+    error,
+    setError,
     fetchQuizzes,
     handleGenerateQuiz,
+    submitAttempt,
+    deleteQuiz,
   } = useContext(QuizData);
 
-  const [activeDoc, setActiveDoc] = useState(null);
+  const [activeDocId, setActiveDocId] = useState(null);
+  useActiveDocument(docs, activeDocId, setActiveDocId);
 
   // Active quiz playing state
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [selectedOption, setSelectedOption] = useState(null);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [score, setScore] = useState(0);
+  const [answers, setAnswers] = useState([]);
   const [quizFinished, setQuizFinished] = useState(false);
+  const [savedAttempt, setSavedAttempt] = useState(null);
+  const [saveError, setSaveError] = useState("");
 
   useEffect(() => {
-    if (docs.length > 0 && !activeDoc) {
-      setActiveDoc(docs[0]);
-    }
-  }, [docs]);
+    if (!activeDocId) return;
+    setQuizzes([]);
+    setActiveQuiz(null);
+    fetchQuizzes(activeDocId);
+  }, [activeDocId, fetchQuizzes, setQuizzes, setActiveQuiz]);
 
-  useEffect(() => {
-    if (!activeDoc) return;
-    fetchQuizzes(activeDoc.id);
-  }, [activeDoc]);
-
-  function startQuiz(quiz) {
-    setActiveQuiz(quiz);
+  function resetPlayState() {
     setCurrentQuestion(0);
     setScore(0);
+    setAnswers([]);
     setSelectedOption(null);
     setIsSubmitted(false);
     setQuizFinished(false);
+    setSavedAttempt(null);
+    setSaveError("");
+  }
+
+  function startQuiz(quiz) {
+    setActiveQuiz(quiz);
+    resetPlayState();
   }
 
   function handleSelectOption(index) {
@@ -65,8 +90,20 @@ const Quizzes = () => {
   function handleSubmitAnswer() {
     if (selectedOption === null || !activeQuiz) return;
     setIsSubmitted(true);
+    setAnswers((prev) => [...prev, selectedOption]);
     if (selectedOption === activeQuiz.questions[currentQuestion].correct_answer) {
       setScore((prev) => prev + 1);
+    }
+  }
+
+  async function finishQuiz() {
+    setQuizFinished(true);
+    try {
+      // the backend checks the answers and saves the score for Analytics
+      const attempt = await submitAttempt(activeQuiz.id, answers);
+      setSavedAttempt(attempt);
+    } catch (err) {
+      setSaveError(errorMessage(err, "Your score couldn't be saved."));
     }
   }
 
@@ -77,25 +114,26 @@ const Quizzes = () => {
       setSelectedOption(null);
       setIsSubmitted(false);
     } else {
-      setQuizFinished(true);
+      finishQuiz();
     }
   }
 
   function restartCurrentQuiz() {
-    setCurrentQuestion(0);
-    setScore(0);
-    setSelectedOption(null);
-    setIsSubmitted(false);
-    setQuizFinished(false);
+    resetPlayState();
   }
 
   function exitQuiz() {
     setActiveQuiz(null);
-    setCurrentQuestion(0);
-    setScore(0);
-    setSelectedOption(null);
-    setIsSubmitted(false);
-    setQuizFinished(false);
+    resetPlayState();
+  }
+
+  async function handleDelete(quiz) {
+    if (!window.confirm(`Delete "${quiz.title}" and its scores?`)) return;
+    try {
+      await deleteQuiz(quiz.id);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
   }
 
   // Active Quiz View (when taking a specific quiz)
@@ -109,7 +147,7 @@ const Quizzes = () => {
         <div className="min-h-screen flex bg-paper">
           <Sidebar />
           <div className="flex-1 flex items-center justify-center p-6">
-            <div className="text-center max-w-md w-full paper-card p-8 rounded-3xl border border-paper-line shadow-paper">
+            <div className="text-center max-w-md w-full paper-card p-8 rounded-3xl">
               <div className="w-16 h-16 bg-highlighter/30 text-ink rounded-full flex items-center justify-center mx-auto mb-4">
                 <Award className="w-8 h-8" />
               </div>
@@ -125,6 +163,11 @@ const Quizzes = () => {
                 </p>
                 <p className="text-sm font-semibold text-pencil">
                   {percentage}% Score
+                </p>
+                <p className="text-xs text-pencil-soft mt-2">
+                  {savedAttempt
+                    ? "Saved — see your progress in Analytics"
+                    : saveError || "Saving your score…"}
                 </p>
               </div>
               <div className="flex flex-col gap-3">
@@ -165,7 +208,7 @@ const Quizzes = () => {
             </h1>
           </header>
 
-          <div className="p-6 max-w-3xl mx-auto w-full flex-1">
+          <div className="p-4 sm:p-6 max-w-3xl mx-auto w-full flex-1">
             {activeQ && (
               <div className="space-y-6">
                 {/* Progress Header */}
@@ -179,7 +222,7 @@ const Quizzes = () => {
                 </div>
 
                 {/* Question Card */}
-                <div className="bg-white border border-paper-line rounded-3xl p-6 sm:p-8 shadow-paper">
+                <div className="paper-card rounded-3xl p-6 sm:p-8">
                   <h2 className="font-display text-xl sm:text-2xl text-ink leading-relaxed mb-6">
                     {activeQ.question}
                   </h2>
@@ -274,117 +317,93 @@ const Quizzes = () => {
 
   // Quiz List View for active document
   return (
-    <div className="min-h-screen flex bg-paper">
-      <Sidebar />
-      <div className="flex-1 flex flex-col">
-        <header className="flex items-center justify-between px-6 h-16 border-b border-paper-line bg-paper">
-          <h1 className="font-display text-xl text-ink">Quizzes</h1>
-          <button
-            onClick={() => navigate("/documents")}
-            className="inline-flex items-center gap-2 bg-highlighter hover:bg-highlighter-dark px-3 py-2 rounded-lg text-sm font-semibold text-ink"
-          >
-            <Upload className="w-4 h-4" />
-            Upload
-          </button>
-        </header>
+    <PageLayout title="Quizzes">
+      <div className="p-4 sm:p-6 max-w-4xl mx-auto w-full flex-1 space-y-5">
+        {docs.length === 0 ? (
+          <EmptyState icon={Upload} title="No documents uploaded" description="Upload a document to generate quiz questions." />
+        ) : (
+          <>
+            <DocTabs docs={docs} activeId={activeDocId} onSelect={(doc) => setActiveDocId(doc.id)} />
+            <ErrorBanner message={error} onClose={() => setError("")} />
 
-        <div className="p-6 max-w-4xl mx-auto w-full flex-1">
-          {docs.length === 0 ? (
-            <div className="text-center mt-20">
-              <h2 className="text-xl text-black font-medium">
-                No documents uploaded
-              </h2>
-              <p className="text-pencil mt-2">
-                Upload a document to generate quiz questions.
-              </p>
-            </div>
-          ) : (
-            <>
-              {/* Document Tabs */}
-              <div className="flex gap-2 overflow-x-auto mb-8">
-                {docs.map((doc) => (
+            {loadingQuizzes ? (
+              <div className="text-center py-20 text-pencil-soft">Loading quizzes...</div>
+            ) : quizzes.length === 0 ? (
+              <EmptyState
+                icon={Sparkles}
+                title="No quiz yet for this document"
+                description="Generate a short multiple-choice quiz with explanations, built from your notes."
+                action={
                   <button
-                    key={doc.id}
-                    onClick={() => setActiveDoc(doc)}
-                    className={`px-4 py-2 rounded-xl whitespace-nowrap text-sm font-medium transition-colors ${
-                      activeDoc?.id === doc.id
-                        ? "bg-ink text-paper shadow-sm"
-                        : "bg-white border border-paper-line text-pencil-soft hover:text-ink"
-                    }`}
-                  >
-                    {doc.title}
-                  </button>
-                ))}
-              </div>
-
-              {loadingQuizzes ? (
-                <div className="text-center py-20 text-pencil-soft">
-                  Loading quizzes...
-                </div>
-              ) : quizzes.length === 0 ? (
-                /* Empty Quiz State */
-                <div className="flex flex-col items-center justify-center text-center py-16">
-                  <div className="w-16 h-16 bg-highlighter/20 rounded-full flex items-center justify-center text-ink mb-6">
-                    <Sparkles className="w-7 h-7" />
-                  </div>
-                  <h2 className="font-display text-2xl text-ink mb-3">
-                    No quiz yet for this document
-                  </h2>
-                  <p className="text-pencil-soft text-sm max-w-md mb-8">
-                    Generate a short multiple-choice quiz with explanations, built from your notes.
-                  </p>
-                  <button
-                    onClick={() => handleGenerateQuiz(activeDoc?.id)}
+                    onClick={() => handleGenerateQuiz(activeDocId)}
                     disabled={generating}
                     className="inline-flex items-center gap-2 bg-highlighter hover:bg-highlighter-dark text-ink font-semibold px-6 py-3 rounded-xl shadow-sm transition-all text-sm"
                   >
                     <Sparkles className="w-4 h-4" />
                     {generating ? "Generating quiz..." : "Generate quiz"}
                   </button>
-                </div>
-              ) : (
-                /* Saved Quizzes Stack */
-                <div className="space-y-4">
-                  {quizzes.map((quiz) => (
-                    <div
-                      key={quiz.id}
-                      className="bg-white border border-paper-line rounded-2xl p-5 shadow-sm flex items-center justify-between hover:border-ink/20 transition-all"
-                    >
-                      <div>
-                        <h3 className="font-display text-lg text-ink">
-                          {quiz.title}
-                        </h3>
-                        <p className="text-xs text-pencil-soft mt-1">
-                          {(quiz.questions || []).length} questions
-                        </p>
+                }
+              />
+            ) : (
+              <div className="space-y-3">
+                {quizzes.map((quiz) => (
+                  <div key={quiz.id} className="paper-card p-5 flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
+                    <div className="min-w-0">
+                      <h3 className="font-display text-lg text-ink truncate">{quiz.title}</h3>
+                      <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-pencil-soft">
+                        <span>
+                          {(quiz.questions || []).length} {(quiz.questions || []).length === 1 ? "question" : "questions"}
+                        </span>
+                        <span>·</span>
+                        {quiz.attempt_count > 0 ? (
+                          <>
+                            <span>
+                              taken {quiz.attempt_count} {quiz.attempt_count === 1 ? "time" : "times"}
+                            </span>
+                            <Badge tone={scoreTone(quiz.best_score.percentage)}>
+                              <Trophy className="w-3 h-3" /> best {quiz.best_score.percentage}%
+                            </Badge>
+                          </>
+                        ) : (
+                          <span>not taken yet</span>
+                        )}
                       </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => handleDelete(quiz)}
+                        aria-label="Delete quiz"
+                        className="p-2 rounded-lg text-pencil-soft hover:text-coral-dark hover:bg-coral/10"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                       <button
                         onClick={() => startQuiz(quiz)}
                         className="bg-highlighter hover:bg-highlighter-dark text-ink font-semibold px-5 py-2.5 rounded-xl inline-flex items-center gap-1 text-sm transition-colors"
                       >
-                        Start <ArrowRight className="w-4 h-4" />
+                        {quiz.attempt_count > 0 ? "Retake" : "Start"} <ArrowRight className="w-4 h-4" />
                       </button>
                     </div>
-                  ))}
-
-                  <div className="pt-2">
-                    <button
-                      onClick={() => handleGenerateQuiz(activeDoc?.id)}
-                      disabled={generating}
-                      className="inline-flex items-center gap-2 text-pencil-soft hover:text-ink font-medium text-sm px-2 py-1.5 transition-colors"
-                    >
-                      <Sparkles className="w-4 h-4" />
-                      {generating ? "Generating another quiz..." : "Generate another quiz"}
-                    </button>
                   </div>
+                ))}
+
+                <div className="pt-2">
+                  <button
+                    onClick={() => handleGenerateQuiz(activeDocId)}
+                    disabled={generating}
+                    className="inline-flex items-center gap-2 text-pencil-soft hover:text-ink font-medium text-sm px-2 py-1.5 transition-colors"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    {generating ? "Generating another quiz..." : "Generate another quiz"}
+                  </button>
                 </div>
-              )}
-            </>
-          )}
-        </div>
+              </div>
+            )}
+          </>
+        )}
       </div>
       {generating && <LoadModal />}
-    </div>
+    </PageLayout>
   );
 };
 

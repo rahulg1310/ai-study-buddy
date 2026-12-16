@@ -1,12 +1,12 @@
 import os
-from fastapi import HTTPException
-from langchain_community.document_loaders import (
-    PyPDFLoader,
-    Docx2txtLoader,
-    TextLoader,
-)
 
+from langchain_community.document_loaders import Docx2txtLoader, PyPDFLoader, TextLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+
+class UnsupportedFileError(ValueError):
+    pass
+
 
 def load_document(file_path):
     extension = os.path.splitext(file_path)[1].lower()
@@ -15,17 +15,19 @@ def load_document(file_path):
     elif extension == ".docx":
         loader = Docx2txtLoader(file_path)
     elif extension == ".txt":
-        loader = TextLoader(file_path)
+        # autodetect avoids crashes on text files saved in non-UTF-8 encodings
+        loader = TextLoader(file_path, autodetect_encoding=True)
     else:
-        raise HTTPException(
-            status_code=400,
-            detail="Unsupported file type"
-        )
+        raise UnsupportedFileError("Unsupported file type. Use PDF, DOCX or TXT.")
     return loader.load()
+
 
 def split_documents(documents):
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=800,
-        chunk_overlap=300
+        chunk_overlap=150,
+        add_start_index=True,
     )
-    return splitter.split_documents(documents)
+    chunks = splitter.split_documents(documents)
+    # drop chunks that are only whitespace
+    return [chunk for chunk in chunks if chunk.page_content.strip()]

@@ -1,11 +1,12 @@
-import React, { useEffect } from 'react'
+import { useEffect } from 'react'
 import { X } from 'lucide-react'
 
 const Modal = ({
     open,
     onClose,
     title,
-    children
+    children,
+    wide = false
 }) => {
     useEffect(()=>{
         if(!open){
@@ -20,7 +21,7 @@ const Modal = ({
         return ()=>{
             window.removeEventListener("keydown", handleKeyDown);
         }
-    },[open]);
+    },[open, onClose]);
     if(!open){
         return null;
     }
@@ -30,7 +31,7 @@ const Modal = ({
                 onClick={onClose}
                 className="absolute inset-0 bg-black/50 backdrop-blur-sm"
             />
-            <div className="relative w-full max-w-lg paper-card p-6 shadow-xl">
+            <div className={`relative w-full ${wide ? 'max-w-2xl' : 'max-w-lg'} max-h-[90vh] overflow-y-auto scrollbar-thin paper-card p-6 shadow-xl`}>
                 <div className="flex justify-between items-center mb-5">
                     <h2 className="font-display text-2xl text-ink">
                         {title}

@@ -1,148 +1,155 @@
 import os
-from app.ai.ingest import load_document, split_documents
-from app.ai.vector_store import vector_store
-from app.utils.file import save_file
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
-from app.models import Documents
-from app.models import User
-from app.database import get_db
-from fastapi import File, UploadFile
-from datetime import date, datetime
-from app.auth import oauth2_scheme, decode_access_token
-from app.models import ChatMessage
-from app.ai.ingest import load_document, split_documents
 import uuid
+from datetime import datetime
 
-router = APIRouter()
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from sqlalchemy.orm import Session
+
+from app.ai import chat as ai
+from app.ai import store
+from app.ai.errors import explain_ai_error, log_ai_error
+from app.ai.ingest import load_document, split_documents
+from app.auth import get_current_user
+from app.config import ALLOWED_EXTENSIONS, MAX_FILE_SIZE
+from app.database import get_db
+from app.models import Documents, User
+from app.services import (
+    delete_document_data,
+    document_study_text,
+    document_to_dict,
+    get_user_document,
+)
+from app.utils.file import remove_file, resolve_path, save_file
+
+router = APIRouter(tags=["documents"])
+
 
 @router.post("/documents")
-def add(file: UploadFile=File(...),token : str = Depends(oauth2_scheme),db : Session = Depends(get_db)):
-    details=decode_access_token(token)
-    user_id=details["user_id"]
-    existing_user=db.query(User).filter(User.id==user_id).first()
-    if not existing_user:
-        raise HTTPException(status_code=404,detail="User not found")
-    MAX_FILE_SIZE = 25 * 1024 * 1024  # 25 MB
-    contents = file.file.read()
-    if len(contents) > MAX_FILE_SIZE:
-        raise HTTPException(
-            status_code=413,
-            detail="File size exceeds 25 MB."
-        )
-    file.file.seek(0)
-    saved_file = save_file(file)
-    file_path = saved_file["file_path"]
-    fsize = os.path.getsize(file_path)
-    new_file=Documents(
+def upload_document(
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    # 1. Check the file type BEFORE saving anything
+    extension = os.path.splitext(file.filename or "")[1].lower()
+    if extension not in ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Unsupported file type. Upload a PDF, DOCX or TXT file.")
+
+    # 2. Save it (save_file stops and returns None if it goes over the size limit)
+    saved = save_file(file, max_size=MAX_FILE_SIZE)
+    if saved is None:
+        raise HTTPException(status_code=413, detail="File size exceeds 25 MB.")
+    file_path = saved["file_path"]
+
+    document = Documents(
         title=file.filename,
         filename=file.filename,
         file_type=file.content_type,
         file_path=file_path,
-        size=fsize,
+        size=saved["size"],
         upload_date=datetime.now(),
         status="Processing",
-        user_id=details["user_id"],
-        pages=0
-
+        user_id=user.id,
+        pages=0,
     )
-    db.add(new_file)
+    db.add(document)
     db.commit()
-    db.refresh(new_file)
+    db.refresh(document)
+
+    def give_up(status_code, detail):
+        # undo everything for this upload, then report the problem
+        try:
+            db.rollback()
+            db.delete(document)
+            db.commit()
+        except Exception as cleanup_error:
+            print(f"Could not remove the failed upload from the database: {cleanup_error}")
+        remove_file(file_path)
+        return HTTPException(status_code=status_code, detail=detail)
+
+    # 3. Read the text out of the file
     try:
-        documents = load_document(file_path)
-        pages = len(documents)
-        chunks = split_documents(documents)
-        chunk_ids=[]
-        for chunk in chunks:
-            chunk_id=str(uuid.uuid4())
-            chunk.metadata["chunk_id"] = chunk_id
-            chunk.metadata["document_id"] = new_file.id
-            chunk.metadata["user_id"] = user_id
-            chunk.metadata["filename"] = new_file.filename
-            chunk_ids.append(chunk_id)
-        vector_store.add_documents(documents=chunks,ids=chunk_ids)
-        new_file.status="Uploaded"
-        new_file.pages=pages
-        new_file.chunk_ids = chunk_ids
-        db.commit()
-        db.refresh(new_file)
-        return{
-            "id": new_file.id,
-            "title": new_file.title,
-            "filename": new_file.filename,
-            "file_type": new_file.file_type,
-            "size": new_file.size,
-            "status": new_file.status,
-            "upload_date": new_file.upload_date,
-            "pages": new_file.pages
-        }
+        pages = load_document(str(resolve_path(file_path)))
+        chunks = split_documents(pages)
     except Exception as e:
-        db.delete(new_file)
-        db.commit()
-        if os.path.exists(file_path):
-            os.remove(file_path)
-        raise HTTPException(
-            status_code=500,
-            detail=f"Unable to process document: {str(e)}"
-        )
-    
+        print(f"Could not read uploaded file {file.filename}: {e}")
+        raise give_up(422, "This file couldn't be read. It may be damaged or password-protected.")
+    if not chunks:
+        raise give_up(422, "No text could be read from this file. If it is a scanned PDF, "
+                           "try a version with selectable text.")
+
+    # 4. Turn the chunks into embeddings (Gemini) and store them in Chroma
+    try:
+        chunk_ids = []
+        for chunk in chunks:
+            chunk_id = str(uuid.uuid4())
+            chunk.metadata.update({
+                "chunk_id": chunk_id,
+                "document_id": document.id,
+                "user_id": user.id,
+                "filename": document.filename,
+            })
+            chunk_ids.append(chunk_id)
+        store.add_chunks(chunks, chunk_ids)
+    except Exception as e:
+        log_ai_error(f"upload of {file.filename}", e)
+        raise give_up(502, explain_ai_error(e))
+
+    # 5. Mark it as ready
+    document.status = "Uploaded"
+    document.pages = len(pages)
+    document.chunk_ids = chunk_ids
+    db.commit()
+    db.refresh(document)
+    return document_to_dict(document)
+
 
 @router.get("/documents")
-def get(token : str = Depends(oauth2_scheme),db : Session = Depends(get_db)):
-    print("TOKEN : ",token)
-    details=decode_access_token(token)
-    print("DETAILS : ", details)
-    user_id=details["user_id"]
-    existing_user=db.query(User).filter(User.id==user_id).first()
-    if not existing_user:
-        raise HTTPException(status_code=404,detail="User not found")
-    files = (
-    db.query(Documents)
-    .filter(Documents.user_id == user_id)
-    .order_by(
-        Documents.upload_date.desc(),
-        Documents.id.desc()
+def list_documents(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    documents = (
+        db.query(Documents)
+        .filter(Documents.user_id == user.id)
+        .order_by(Documents.upload_date.desc(), Documents.id.desc())
+        .all()
     )
-    .all()
-    )
-    return{
-        "documents" : [
-            {
-                "id":file.id,
-                "title":file.title,
-                "filename":file.filename,
-                "file_type":file.file_type,
-                "size":file.size,
-                "status":file.status,
-                "upload_date": file.upload_date,
-                "pages": file.pages
-            }
-            for file in files
-        ]
-    }
+    return {"documents": [document_to_dict(doc) for doc in documents]}
+
 
 @router.delete("/documents/{document_id}")
-def delete(document_id : int, token : str = Depends(oauth2_scheme), db : Session = Depends(get_db)):
-    details = decode_access_token(token)
-    user_id = details["user_id"]
-    existing_user=db.query(User).filter(User.id==user_id).first()
-    if not existing_user:
-        raise HTTPException(status_code=404,detail="User not found")
-    existing_file=db.query(Documents).filter(Documents.id==document_id , Documents.user_id==user_id).first()
-    if not existing_file:
-        raise HTTPException(status_code=404,detail="File not found")
-    db.query(ChatMessage).filter(
-    ChatMessage.document_id == document_id
-    ).delete()
-    if existing_file.chunk_ids:
-        vector_store.delete(
-            ids=existing_file.chunk_ids
-        )
-    if os.path.exists(existing_file.file_path):
-        os.remove(existing_file.file_path)
-    db.delete(existing_file)
+def delete_document(
+    document_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    document = get_user_document(db, user, document_id)
+    delete_document_data(db, document)
     db.commit()
-    return {
-        "message": "Document deleted successfully"
-    }
+    return {"message": "Document deleted successfully"}
+
+
+@router.get("/documents/{document_id}/summary")
+def get_summary(
+    document_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Returns the saved summary, generating it the first time."""
+    document = get_user_document(db, user, document_id)
+    if not document.summary:
+        text = document_study_text(document, max_chars=30000)
+        document.summary = ai.generate_summary(text, document.title)
+        db.commit()
+    return {"document_id": document.id, "summary": document.summary}
+
+
+@router.post("/documents/{document_id}/summary")
+def regenerate_summary(
+    document_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    document = get_user_document(db, user, document_id)
+    text = document_study_text(document, max_chars=30000)
+    document.summary = ai.generate_summary(text, document.title)
+    db.commit()
+    return {"document_id": document.id, "summary": document.summary}

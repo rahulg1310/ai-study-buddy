@@ -1,6 +1,5 @@
-import React from 'react'
 import { BookOpen } from 'lucide-react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 
 const AuthBrandPanel = () => {
   const navigate = useNavigate();
