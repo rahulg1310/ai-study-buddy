@@ -30,6 +30,7 @@ def upload_document(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    
     # 1. Check the file type BEFORE saving anything
     extension = os.path.splitext(file.filename or "")[1].lower()
     if extension not in ALLOWED_EXTENSIONS:
