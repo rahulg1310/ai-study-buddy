@@ -62,7 +62,7 @@ AI_TIMEOUT_SECONDS = float(_env("AI_TIMEOUT_SECONDS", "90"))
 UPLOAD_FOLDER = _path("UPLOAD_FOLDER", "uploads")
 CHROMA_DIR = _path("CHROMA_DIR", "chroma_db")
 MAX_FILE_SIZE = 25 * 1024 * 1024  # 25 MB
-ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt"}
+ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt", ".md"}
 
 # CORS — which websites may call the API.
 # Any localhost / 127.0.0.1 port is always allowed (Vite moves to 5174, 5175...

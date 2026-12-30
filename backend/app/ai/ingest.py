@@ -17,8 +17,10 @@ def load_document(file_path):
     elif extension == ".txt":
         # autodetect avoids crashes on text files saved in non-UTF-8 encodings
         loader = TextLoader(file_path, autodetect_encoding=True)
+    elif extension == ".md":
+        loader = TextLoader(file_path, autodetect_encoding=True)
     else:
-        raise UnsupportedFileError("Unsupported file type. Use PDF, DOCX or TXT.")
+        raise UnsupportedFileError("Unsupported file type. Use PDF, DOCX, MD or TXT.")
     return loader.load()
 
 

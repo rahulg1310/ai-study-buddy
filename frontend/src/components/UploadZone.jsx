@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { UploadCloud } from 'lucide-react'
 
-const ACCEPTED = '.pdf,.docx,.txt'
+const ACCEPTED = '.pdf,.docx,.txt,.md'
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
 
 export default function UploadZone({ onFiles, busy, status }){
